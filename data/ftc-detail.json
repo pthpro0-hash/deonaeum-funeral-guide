@@ -4749,15 +4749,15 @@
    },
    {
     "date": "2019-03-25",
-    "kind": "대표자",
-    "before": "권광수",
-    "after": "최성훈"
-   },
-   {
-    "date": "2019-03-25",
     "kind": "전자우편주소",
     "before": "lifeway@daemyung.com",
     "after": "imready@daemyung.com"
+   },
+   {
+    "date": "2019-03-25",
+    "kind": "대표자",
+    "before": "권광수",
+    "after": "최성훈"
    },
    {
     "date": "2019-10-16",
@@ -4775,7 +4775,7 @@
     "date": "2020-11-02",
     "kind": "소비자피해보상보험계약",
     "before": "상조보증공제조합",
-    "after": "상조보증공제조합, sh수협은행"
+    "after": "상조보증공제조합, SH수협은행"
    },
    {
     "date": "2021-03-11",
@@ -4806,6 +4806,12 @@
     "kind": "전자우편주소",
     "before": "imready@daemyung.com",
     "after": "imready@sonohospitality.com"
+   },
+   {
+    "date": "2026-11-06",
+    "kind": "소비자피해보상보험계약",
+    "before": "상조보증공제조합, SH수협은행",
+    "after": "상조보증공제조합"
    }
   ],
   "violations": [
@@ -4910,6 +4916,12 @@
     "kind": "자본금",
     "before": "750,000,000원",
     "after": "1,500,000,000원"
+   },
+   {
+    "date": "2026-06-18",
+    "kind": "주소",
+    "before": "경기 부천시 부일로 226, 대명그린프라자 302호",
+    "after": "경기도 부천시 원미구 부일로221번길 46, 301호"
    }
   ],
   "violations": []
