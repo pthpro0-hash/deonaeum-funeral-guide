@@ -10,6 +10,8 @@ import * as privacy from "./views/privacy.js";
 import { syncNav } from "./nav.js";
 import { get } from "./store.js";
 import { bindMore, bindSave } from "./ui.js";
+import { initVoice } from "./voice.js";
+initVoice();
 
 const ROUTES = [
   [/^\/$/, home.render],
