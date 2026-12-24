@@ -3,7 +3,7 @@
 // 가족을 막 떠나보낸 분이 길을 잃지 않도록 맨 위에 장례 절차 안내로 가는 줄을 늘 둔다(상주 도움 최우선).
 import { get } from "../store.js";
 import { esc, footer } from "../ui.js";
-import { noteProgress } from "./note.js?v=20261106w";
+import { noteProgress } from "./note.js?v=20261225a";
 
 const WHY = [
   ["가족이 헤매지 않아요", "어떤 인사를 바랐는지, 누구에게 알려야 하는지 짐작하지 않아도 됩니다."],

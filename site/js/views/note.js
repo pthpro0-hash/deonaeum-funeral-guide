@@ -186,10 +186,11 @@ function renderKeepers(root, { first = false, next = null } = {}) {
     }
     noteSet("note.keepers", { ...value, decided: today() });
     // 처음 지킴이를 정했다면 첫 안내부터. 그 밖에는 가려던 곳으로.
-    if (first && value.mode === "set") location.hash = "#/note/notice";
-    else if (next && next !== "keepers") location.hash = `#/note/${next}`;
-    else if (location.hash === "#/note") render(root);
-    else location.hash = "#/note";
+    const to = first && value.mode === "set" ? "#/note/notice"
+      : next && next !== "keepers" ? `#/note/${next}` : "#/note";
+    // 이미 그 주소에 있으면 주소가 바뀌지 않아 화면이 그대로 남으므로, 직접 다시 그리게 한다.
+    if (location.hash === to) window.dispatchEvent(new Event("hashchange"));
+    else location.hash = to;
   });
 }
 
