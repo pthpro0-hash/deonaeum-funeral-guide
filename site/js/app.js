@@ -1,13 +1,13 @@
 // 해시 라우터. 화면마다 render(root, params) 를 가진 모듈을 부른다.
-import * as home from "./views/home.js?v=20261225a";
+import * as home from "./views/home.js?v=20261225d";
 import * as after from "./views/after.js";
 import * as before from "./views/before.js";
 import * as sangjo from "./views/sangjo.js";
 import * as about from "./views/about.js";
-import * as note from "./views/note.js?v=20261225a";
-import * as help from "./views/help.js?v=20261106w";
+import * as note from "./views/note.js?v=20261225d";
+import * as help from "./views/help.js?v=20261225d";
 import * as privacy from "./views/privacy.js";
-import { syncNav } from "./nav.js";
+import { bindMenu, syncNav } from "./nav.js?v=20261225d";
 import { get } from "./store.js";
 import { bindMore, bindSave } from "./ui.js";
 import { initVoice } from "./voice.js";
@@ -22,7 +22,7 @@ const ROUTES = [
   [/^\/before\/rites$/, before.renderRites],
   [/^\/before\/sangjo$/, sangjo.renderList],
   [/^\/before\/sangjo\/(s\d+)$/, sangjo.renderDetail],
-  [/^\/note(?:\/(\w+))?$/, note.render],
+  [/^\/note(?:\/(\w+))?(?:\/(\w+))?$/, note.render],
   [/^\/plan(?:\/(\w+))?$/, note.redirectOld],
   [/^\/about$/, about.render],
   [/^\/help$/, help.render],
@@ -33,6 +33,7 @@ const root = document.getElementById("app");
 const nav = document.getElementById("gnav");
 bindSave(root);
 bindMore(root);
+bindMenu(nav);
 
 async function route() {
   const path = location.hash.replace(/^#/, "") || "/";

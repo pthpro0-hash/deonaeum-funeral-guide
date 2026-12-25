@@ -150,3 +150,12 @@ export function parseBackup(text) {
   for (const k of NOTE_KEYS) if (k in o.data) out[k] = o.data[k];
   return { saved: String(o.saved || ""), data: out };
 }
+
+// 이어 쓰기에서 다음에 보여 줄 질문. 마지막으로 보던 질문이 비어 있으면 거기부터, 아니면 그 뒤의 첫 빈 질문.
+// 뒤에 없으면 앞에서 건너뛴 질문으로 돌아가고, 모두 적었으면 -1.
+export function nextQuestion(filled, pos = 0) {
+  const n = filled.length;
+  const from = Number.isInteger(pos) && pos >= 0 && pos < n ? pos : 0;
+  for (let i = 0; i < n; i++) if (!filled[(from + i) % n]) return (from + i) % n;
+  return -1;
+}

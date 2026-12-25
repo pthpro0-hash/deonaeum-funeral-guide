@@ -4,7 +4,8 @@
 import {
   GROUPS, MAX_KEEPERS, NOTE_KEYS, TERMS, buildBackup, keepersDecided, looksLikeBequest, looksLikeSecretNumber,
   normPhone, noticeDue, noticeIcs, noticeText, obituaryDraft, parseBackup, parseCsv, validKeepers, addMonth,
-} from "../lifenote.js";
+  nextQuestion,
+} from "../lifenote.js?v=20261225d";
 import { noteSet, today } from "../notestore.js";
 import { makeCode, seal, unseal } from "../seal.js";
 import { pushReady } from "../config.js";
@@ -13,21 +14,24 @@ import { get, set } from "../store.js";
 import { esc, footer, top } from "../ui.js";
 import * as plan from "./plan.js?v=20261106w"; // 옛 plan.js가 캐시에 남아 있어도 새 판을 받도록
 import * as portrait from "./portrait.js";
+import { answered, renderWrite } from "./write.js?v=20261225d";
 
 const SUB = {
   keepers: renderKeepers, notice: renderNotice, keeper: renderKeeperGuide,
   story: renderStory, messages: renderMessages, people: renderPeople, obit: renderObit,
   assets: renderAssets, kit: renderKit, backup: renderBackup, seal: renderSeal,
   wishes: plan.renderWishes, portrait: portrait.render, inherit: plan.renderInherit,
-  will: plan.renderWill, willform: plan.renderWillForm, digital: plan.renderDigital, lst: plan.renderLst,
+  will: plan.renderWill, write: (root, n) => renderWrite(root, n, questions()), willform: plan.renderWillForm, digital: plan.renderDigital, lst: plan.renderLst,
 };
-// 지킴이를 정하기 전에도 열 수 있는 화면: 지킴이 안내를 받은 분이 여는 화면
-const OPEN = new Set(["keeper", "keepers"]);
+// 지킴이는 글을 쓰기 전이 아니라, 노트를 건네거나 안내를 보내기 전에 정한다("없음"도 정한 것).
+const NEEDS_KEEPER = new Set(["kit", "seal", "notice"]);
 
-export function render(root, sub) {
+export async function render(root, sub, arg) {
   if (sub && !SUB[sub]) sub = null;
-  if (!OPEN.has(sub) && !keepersDecided(get("note.keepers", null))) return renderKeepers(root, { first: true, next: sub });
-  return (sub ? SUB[sub] : renderCover)(root);
+  if (NEEDS_KEEPER.has(sub) && !keepersDecided(get("note.keepers", null))) return renderKeepers(root, { first: true, next: sub });
+  if (!sub) return renderCover(root);
+  await SUB[sub](root, arg);
+  chapterNav(root, sub);
 }
 
 // 옛 주소(#/plan/...)를 새 주소로 넘긴다. 저장 키는 그대로라 적은 내용은 유지된다.
@@ -59,7 +63,7 @@ const CHAPTERS = [
   ] },
   { no: "7장", title: "내 디지털 생활", items: [{ href: "digital", label: "계정·사진·구독 정리", done: () => get("plan.digital", []).length > 0 }] },
   { no: "8장", title: "노트 지킴이", items: [
-    { href: "keepers", label: "지킴이 바꾸기", done: () => keepersDecided(get("note.keepers", null)) },
+    { href: "keepers", label: "지킴이 정하기 · 바꾸기", done: () => keepersDecided(get("note.keepers", null)) },
     { href: "notice", label: "이번 달 지킴이 안내", done: null },
     { href: "seal", label: "지킴이에게 노트 파일 보내기", done: () => !!get("note.seal", {}).made },
   ] },
@@ -67,55 +71,93 @@ const CHAPTERS = [
 
 // 홈 화면에 보여 줄 진행 상태
 export function noteProgress() {
+  const filled = CHAPTERS.filter((c) => c.items.some((i) => i.done?.())).length;
   return {
-    started: keepersDecided(get("note.keepers", null)),
-    filled: CHAPTERS.filter((c) => c.items.some((i) => i.done?.())).length,
+    started: filled > 0 || !!get("note.profile", {}).name,
+    filled,
     total: CHAPTERS.length,
     updated: get("note.profile", {}).updated || "",
   };
 }
 
-function renderCover(root) {
+// 내 노트. 첫 화면(#/)과 #/note 가 같은 화면을 쓴다.
+// 가장 큰 단추는 "이어 쓰기" 하나. 장 목록은 한 장에 한 줄이고, 화면이 여러 개인 장은 눌러서 펼친다.
+export function renderCover(root) {
   const k = get("note.keepers", {});
   const list = validKeepers(k.list);
-  const last = get("note.notice", {}).last;
-  const due = k.mode === "set" && noticeDue(last, today());
+  const due = k.mode === "set" && noticeDue(get("note.notice", {}).last, today());
   const updated = get("note.profile", {}).updated;
   let half = updated;
   for (let i = 0; i < 6 && half; i++) half = addMonth(half);
   const stale = half && half <= today();
-  const filled = CHAPTERS.filter((c) => c.items.some((i) => i.done?.())).length;
-  root.innerHTML = `${top({ back: "#/" })}
-  <main>
-    <div class="lb" style="margin-top:28px">나의 인생 노트</div>
-    <h2 style="margin-top:12px">지금의 나를 정리해 두기</h2>
-    <p class="lead">살아온 이야기부터 가족에게 건넬 안내까지, 한 권에 스마트하게 정리하는 노트예요. 회원가입 없이 이 기기에만 저장되고, 언제든 고칠 수 있어요.</p>
+  const { filled, total, started } = noteProgress();
+  const qs = questions();
+  const at = nextQuestion(qs.map(answered), get("note.pos", 0));
+  const isDone = (c) => c.items.some((i) => i.done?.());
+  const head = (c) => `<span class="ch-no">${c.no}</span><b>${esc(c.title)}</b><span class="ch-st${isDone(c) ? " on" : ""}">${isDone(c) ? "적음" : "아직"}</span>`;
+
+  root.innerHTML = `
+  <main class="cover">
+    <h1>${owner() ? `${esc(owner())}님의<br>인생 노트` : "나의 인생 노트"}</h1>
+    <div class="cv-p"><span>${total}장 가운데 <b>${filled}장</b>을 적었어요</span>${updated ? `<span>${esc(korDate(updated))}에 고침</span>` : ""}</div>
+    <div class="bar"><div style="width:${(filled / total) * 100}%"></div></div>
+    ${at >= 0 ? `<a class="btn cv-go" href="#/note/write/${at + 1}">${started ? "이어 쓰기" : "노트 시작하기"}<small>${esc(qs[at].part)} · ${esc(qs[at].ask || qs[at].q)}</small></a>`
+      : `<a class="btn cv-go" href="#/note/kit">가족에게 건네는 노트 만들기<small>모든 질문에 답을 적으셨어요</small></a>`}
     ${due ? `<div class="box nb"><b>이번 달 지킴이 안내를 보낼 때예요</b>
       <p class="small">지킴이가 이 노트를 잊지 않도록 한 달에 한 번 알려 주세요.</p>
-      <a class="btn" href="#/note/notice">지킴이 안내 보내기</a></div>` : ""}
-    <dl class="kv">
-      <dt>노트 지킴이</dt><dd>${k.mode === "none" ? "없음" : `${list.map((x) => esc(x.name)).join(", ")}${last ? ` · 지난 안내 ${esc(korDate(last))}` : ""}`}</dd>
-      <dt>채운 장</dt><dd>${filled} / ${CHAPTERS.length}</dd>
-      ${updated ? `<dt>마지막으로 다듬은 날</dt><dd>${esc(updated)}</dd>` : ""}
-    </dl>
-    ${k.mode === "none" ? `<p class="small">지킴이가 없으면 노트는 이 기기에만 있어요. 인쇄본을 가족이 찾기 쉬운 곳에 두세요.</p>` : ""}
+      <a class="btn ghost" href="#/note/notice">지킴이 안내 보내기</a></div>` : ""}
     ${get("note.seal", {}).made && updated > get("note.seal", {}).made ? `<p class="small">지킴이에게 노트 파일을 보낸 뒤로 노트를 고쳤어요. <a href="#/note/seal">새 파일 보내기</a></p>` : ""}
-    ${stale ? `<p class="small">마지막으로 다듬은 지 반년이 지났어요. 한 번 다시 읽어 볼까요?</p>` : ""}
-    <div style="margin-top:18px">${CHAPTERS.map((c) => `<div class="ch"><span class="ch-no">${c.no}</span><b>${esc(c.title)}</b>
-      ${c.items.some((i) => i.done) ? `<span class="ch-st">${c.items.some((i) => i.done?.()) ? "적음" : "비어 있음"}</span>` : ""}</div>
-      ${c.items.map((i) => `<a class="row sub" href="#/note/${i.href}">${esc(i.label)} <i>›</i></a>`).join("")}`).join("")}</div>
-    <div style="margin-top:28px"><a class="btn" href="#/note/kit">가족에게 건네는 노트 만들기</a></div>
-    <p style="text-align:center;margin-top:12px"><a class="ul sub" href="#/note/backup">노트 백업 · 불러오기</a></p>
+    ${stale ? `<p class="small">마지막으로 고친 지 반년이 지났어요. 한 번 다시 읽어 볼까요?</p>` : ""}
+
+    <h3>골라서 쓰기</h3>
+    <div class="chs">${CHAPTERS.map((c) => c.items.length === 1
+      ? `<a class="chr" href="#/note/${c.items[0].href}">${head(c)}</a>`
+      : `<details class="chd"><summary class="chr">${head(c)}</summary>${c.items.map((i) => `<a class="chi" href="#/note/${i.href}">${esc(i.label)} <i>›</i></a>`).join("")}</details>`).join("")}</div>
+
+    <h3>다 적으셨다면</h3>
+    <a class="row" href="#/note/kit">가족에게 건네는 노트 만들기 <i>›</i></a>
+    <a class="row" href="#/note/backup">노트 백업 · 불러오기 <i>›</i></a>
+    <p class="small" style="margin-top:14px">${k.mode === "set" ? `노트 지킴이: ${list.map((x) => esc(x.name)).join(", ")}`
+      : "노트는 이 기기에만 있어요. 인쇄하거나 지킴이를 정해 두면 가족이 찾기 쉬워요."}</p>
     ${plan.NOT_WILL}
   </main>${footer()}`;
 }
+
+// 각 장 화면 아래에 다음 장으로 가는 단추를 둔다. 표지로 돌아가지 않고 이어 쓸 수 있게.
+function chapterNav(root, sub) {
+  const flat = CHAPTERS.flatMap((c) => c.items.map((i) => ({ href: i.href, label: c.items.length > 1 ? i.label : c.title })));
+  const i = flat.findIndex((x) => x.href === sub);
+  const foot = root.querySelector("footer");
+  if (i < 0 || !foot) return;
+  const next = flat[i + 1];
+  foot.insertAdjacentHTML("beforebegin", `<div class="ch-nav noprint">
+    ${next ? `<a class="btn ghost" href="#/note/${next.href}">다음: ${esc(next.label)}</a>` : ""}
+    <p><a class="ul sub" href="#/">내 노트로 돌아가기</a></p></div>`);
+}
+
+// 이어 쓰기에서 한 화면에 하나씩 묻는 질문. 각 장 화면과 같은 곳에 저장한다.
+function questions() {
+  const of = (part, key, fields) => fields.map((f) => ({ ...f, part, key }));
+  return [
+    ...of("나의 이야기", "note.profile", [{ id: "name", q: "이름", ask: "이름을 적어 주세요", ph: "예: 김정자", why: "노트 표지와 가족에게 건네는 노트에 들어가요." }]),
+    ...of("나의 이야기", "note.story", STORY),
+    ...of("마음 전하기", "note.messages", MSG_FIELDS.map((f) => ({ ...f, ask: f.id === "special" ? f.q : `${f.q} 하고 싶은 말`, why: f.id === "가족" ? "마음을 전하는 글이며 법적 효력이 있는 유언이 아닙니다." : "" }))),
+    ...of("바라는 장례 방식", "plan.wishes", plan.FIELDS.map((f) => ({ ...f, ask: ASK_WISH[f.id] || f.q }))),
+    ...of("어디에 무엇이 있는지", "note.assets", ASSETS.map((f, i) => ({ ...f, why: i ? "" : "금액과 번호는 적지 마세요. 가족이 어디부터 찾으면 되는지만 남겨 두세요." }))),
+  ];
+}
+const ASK_WISH = {
+  method: "화장과 매장 중 무엇을 바라세요?", rite: "어떤 방식의 장례를 바라세요?", burial: "어디에 모시면 좋을까요?",
+  shroud: "어떤 옷을 입고 싶으세요?", guests: "누구까지 알리면 좋을까요?",
+};
 
 // ── 노트 지킴이 ───────────────────────────────────────
 function renderKeepers(root, { first = false, next = null } = {}) {
   const saved = get("note.keepers", null) || {};
   const draft = { mode: saved.mode || "", place: saved.place || "", list: (saved.list || []).map((x) => ({ ...x })) };
   if (!draft.list.length) draft.list.push({ name: "", rel: "", phone: "" });
-  const back = first ? "#/" : "#/note";
+  const back = "#/";
+  const undecided = !keepersDecided(saved);
 
   const keeperRows = () => draft.list.map((x, i) => `<div class="kp" data-i="${i}">
       <div class="kp-h"><b>${i + 1}번째 지킴이</b>${draft.list.length > 1 ? `<button class="linkbtn" data-del="${i}">빼기</button>` : ""}</div>
@@ -126,7 +168,7 @@ function renderKeepers(root, { first = false, next = null } = {}) {
 
   root.innerHTML = `${top({ back })}
   <main>
-    <div class="lb" style="margin-top:28px">${first ? "노트를 시작하기 전에" : "8장 · 노트 지킴이"}</div>
+    <div class="lb" style="margin-top:28px">${first ? "노트를 건네기 전에" : "8장 · 노트 지킴이"}</div>
     <h2 style="margin-top:12px">이 노트를 맡아 줄 분이 있나요?</h2>
     <p class="lead">언젠가 이 노트를 펼쳐 가족과 지인에게 마음을 전해 줄 분입니다. 세 분까지 정할 수 있어요. 지금 정하기 어렵다면 "지금은 없음"을 고르고 나중에 바꿔도 됩니다.</p>
     <div class="q">내 이름 (지킴이 안내와 인쇄본에 들어가요)</div>
@@ -144,7 +186,7 @@ function renderKeepers(root, { first = false, next = null } = {}) {
       <p class="why">지킴이 이름과 번호는 이 기기에만 저장돼요. 안내는 한 달에 한 번, 내 휴대폰에서 내가 직접 보냅니다. 노트 내용은 안내에 담기지 않아요.</p>
     </div>
     <p class="small" id="none-note" ${draft.mode === "none" ? "" : "hidden"}>지킴이가 없으면 노트는 이 기기에만 있어요. 인쇄본을 가족이 찾기 쉬운 곳에 두세요. 언제든 8장에서 지킴이를 정할 수 있어요.</p>
-    <div style="margin-top:28px"><button class="btn" id="go">${first ? "정하고 노트 시작하기" : "저장하기"}</button></div>
+    <div style="margin-top:28px"><button class="btn" id="go">${first ? "정하고 계속하기" : "저장하기"}</button></div>
     <p class="small warn" id="msg" role="status" style="margin-top:10px"></p>
   </main>${footer()}`;
 
@@ -185,9 +227,8 @@ function renderKeepers(root, { first = false, next = null } = {}) {
       value = { mode: "set", list: list.map((x) => ({ ...x, phone: normPhone(x.phone) })), place: draft.place.trim() };
     }
     noteSet("note.keepers", { ...value, decided: today() });
-    // 처음 지킴이를 정했다면 첫 안내부터. 그 밖에는 가려던 곳으로.
-    const to = first && value.mode === "set" ? "#/note/notice"
-      : next && next !== "keepers" ? `#/note/${next}` : "#/note";
+    // 가려던 화면이 있으면 그곳으로. 처음 지킴이를 정했다면 첫 안내로.
+    const to = next ? `#/note/${next}` : undecided && value.mode === "set" ? "#/note/notice" : "#/note";
     // 이미 그 주소에 있으면 주소가 바뀌지 않아 화면이 그대로 남으므로, 직접 다시 그리게 한다.
     if (location.hash === to) window.dispatchEvent(new Event("hashchange"));
     else location.hash = to;
@@ -557,7 +598,6 @@ function renderStory(root) {
     <p class="lead">부담 없이 떠오르는 것부터 적어 보세요. 모두 비워 두어도 괜찮아요.</p>
     ${fieldsHtml(STORY, get("note.story", {}))}
     ${SAVED}
-    <div style="margin-top:18px"><a class="btn ghost" href="#/note/messages">다음 장: 마음 전하기</a></div>
   </main>${footer()}`;
   bindFields(root, "note.story");
 }
@@ -770,7 +810,7 @@ function renderKit(root) {
       <p class="small">만든 날 ${esc(today())}${k.mode === "set" ? ` · 노트 지킴이 ${validKeepers(k.list).map((x) => esc(x.name) + (x.rel ? `(${esc(x.rel)})` : "")).join(", ")}` : ""}</p>
       ${kitSections(offNow)}
       <section class="kit-sec"><h3>가족에게 드리는 안내</h3>
-        <p class="small">장례를 치러야 할 때는 더나음 장례안내(${esc(location.host + location.pathname)})의 "장례 안내"에서 할 일을 시간 순서대로 볼 수 있어요. 장례식장·화장장·상조회사도 공식 자료로 비교할 수 있습니다.</p>
+        <p class="small">장례를 치러야 할 때는 더나음 장례안내(${esc(location.host + location.pathname)})의 "메뉴 → 장례 절차 안내"에서 할 일을 시간 순서대로 볼 수 있어요. 장례식장·화장장·상조회사도 공식 자료로 비교할 수 있습니다.</p>
         <p class="small">이 노트는 바람과 마음을 전하려고 적은 것이며 법적 효력이 있는 유언이 아닙니다. 가족이 상황에 맞게 정할 수 있어요. 재산에 관한 뜻은 민법이 정한 방식의 유언으로 따로 남겨야 합니다(민법 제1065조).</p>
       </section>`;
   };

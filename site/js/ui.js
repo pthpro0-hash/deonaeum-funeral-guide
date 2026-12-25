@@ -27,10 +27,10 @@ export const eok = (n) => {
 };
 
 // 더나음 글자와 주 메뉴는 화면 위 고정 메뉴에 있다. 여기는 뒤로 가기와 화면별 버튼만.
-export function top({ right = "", back = null } = {}) {
+export function top({ right = "", back = null, backLabel = "뒤로" } = {}) {
   if (!back && !right) return "";
   return `<div class="top">
-    ${back ? `<a class="back" href="${esc(back)}">‹ 뒤로</a>` : "<span></span>"}
+    ${back ? `<a class="back" href="${esc(back)}">‹ ${esc(backLabel)}</a>` : "<span></span>"}
     <div class="top-r">${right}</div></div>`;
 }
 

@@ -103,3 +103,15 @@ test("백업: 알려진 키만 저장·복원", () => {
   assert.throws(() => parseBackup("{}"), /백업 파일이 아닙니다/);
   assert.throws(() => parseBackup("not json"), /백업 파일이 아닙니다/);
 });
+
+// 이어 쓰기
+import { nextQuestion } from "../site/js/lifenote.js";
+
+test("이어 쓰기는 보던 질문부터, 없으면 건너뛴 질문으로 돌아간다", () => {
+  assert.equal(nextQuestion([false, false, false], 1), 1);
+  assert.equal(nextQuestion([true, true, false], 0), 2);
+  assert.equal(nextQuestion([false, true, true], 2), 0);
+  assert.equal(nextQuestion([true, true], 1), -1);
+  assert.equal(nextQuestion([false, true], 99), 0);
+  assert.equal(nextQuestion([false, true], undefined), 0);
+});
